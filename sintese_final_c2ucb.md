@@ -132,26 +132,23 @@ Uma vez com o teste de significância implementado, surgiu uma pergunta legítim
 
 **Decisão final:** o teste de significância ganha um parâmetro de negócio $R$ (a razão de chances mínima), com $R=1$ como comportamento padrão equivalente ao teste original — uma generalização, não uma substituição.
 
-### 7.6 O piso absoluto: quando "abaixo da média" ainda é bastante provável
+### 7.6 O valor de $R$: por que testar valores abaixo de 1
 
-Depois de fechar $R$, surgiu um caso de borda genuíno: em coberturas de baseline já alto (ex.: 80%), um cliente pode ter propensão estimada abaixo da média daquela cobertura específica (ex.: 70%) e, mesmo assim, ter uma probabilidade absoluta de aceitação bastante alta. $D(i)$, sozinho, recusaria essa oferta — corretamente, do ponto de vista relativo — mas isso pode custar uma conversão real que valeria a pena capturar.
+Em conversa com o Vini, a equipe decidiu manter **só a razão de chances $R$** como parâmetro de negócio, sem um segundo critério de probabilidade absoluta. A observação-chave é que, como a oferta só acontece quando o teste de significância aprova, o sistema já é conservador por construção — usa o limite inferior do intervalo, nunca a estimativa pontual. Isso torna razoável testar $R<1$ (ponto de partida: $R=\text{0,7}$).
 
-**A solução: um segundo teste, complementar, contra um piso absoluto $P$.** Em vez de comparar contra o baseline, compara-se $\eta(i)$ direto contra $\text{logit}(P)$ — a mesma disciplina do teste relativo (limite inferior do intervalo, nunca a estimativa pontual):
+**A assimetria entre os dois erros.** Uma cobertura não ofertada pelo teste nunca chega ao cliente e não gera observação — o modelo nunca descobre se errou, e o erro tende a se perpetuar (escapando só pela rota aleatória). Uma cobertura ofertada e recusada gera uma observação com resposta 0, que ensina o modelo; o custo é só o espaço no pacote. É mais barato mostrar e deixar o cliente recusar do que rejeitar antes de ele ter acesso.
 
-$$\eta(i) - z\sqrt{\text{Var}[\eta(i)]} > \text{logit}(P)$$
+**O que $R<1$ muda na pergunta do teste.** Com $R>1$: "esse cliente é melhor que a média o suficiente?". Com $R<1$: "é seguro afirmar que esse cliente não é muito pior que a média?". $R>1$ fica para o caso em que o negócio penaliza pacotes grandes.
 
-Como $P$ é uma constante definida pela equipe, não uma quantidade estimada, não há nenhuma variância de baseline a somar — só a incerteza do próprio modelo sobre $\eta(i)$.
+**A probabilidade mínima exigida, com o teste de hipótese.** Isolando $\eta(i)$ na regra, a exigência pontual é:
 
-**Os dois testes se combinam com "ou", não "e":** qualquer um bastando para ofertar.
+$$p_{min}(i) = \sigma\Big(\text{logit}(b_i) + \ln(R) + z\sqrt{\text{Var}[\eta(i)] + \text{Var}\big[\text{logit}(b_i)\big]}\Big)$$
 
-$$\big(D(i) - z\sqrt{\text{Var}[D(i)]} > \ln(R)\big) \ \lor \ \big(\eta(i) - z\sqrt{\text{Var}[\eta(i)]} > \text{logit}(P)\big)$$
+Com $\text{Var}[\eta(i)]=\text{0,05}$ e $n_i=1000$ para o baseline, um baseline de 0,5% exige estimativa pontual de aproximadamente 0,8% com $R=\text{0,7}$ e 1,7% com $R=\text{1,5}$ (sem o teste de hipótese seriam 0,4% e 0,7%). Com $R<1$ a exigência só cai abaixo do baseline quando $\text{Var}[D(i)]$ é menor que cerca de 0,047; em baselines baixos, a incerteza do próprio baseline domina. A tabela completa está na Etapa 5 do pipeline.
 
-$R$ responde "esse cliente é melhor que a média o suficiente?" (heterogeneidade relativa); $P$ responde "a probabilidade absoluta já basta, mesmo sem comparação?" — perguntas diferentes, daí a necessidade das duas, combinadas sem que uma substitua a outra.
+**Por que $R$ continua sendo preferível a otimizar $F_\beta$.** Sem histórico e sem um time com bagagem estatística para arbitrar um trade-off abstrato de precisão/revocação, um threshold otimizado numericamente seria opaco e difícil de justificar. $R$, por vir de uma hipótese nomeada e explicável ("quantas vezes mais chance"), preserva a auditabilidade que motivou todo o pivô do bônus UCB para o teste de significância — traço que a equipe trata como o diferencial metodológico da heurística.
 
-**Por que $P$ tem um piso conceitual em 50%, mas não deveria operar perto dele.** Abaixo de 50%, a leitura "provavelmente vai aceitar" deixa de ser literalmente verdadeira — 50% é o mínimo defensável, não o valor recomendado. Na prática, um $P$ operando bem acima disso (60–75%) evita tanto um piso inativo (nunca acionado) quanto o risco de reabrir, por uma via indireta, o problema de pacote sem nenhum freio de tamanho que motivou a remoção da fadiga (Seção 5) — se $P$ ficar baixo demais, várias coberturas podem cruzá-lo ao mesmo tempo para o mesmo cliente.
-
-**Por que calibrar $P$ e $R$ é diferente de calibrar por otimização de $F_\beta$ — e por que isso foi uma escolha deliberada, não uma limitação.** Sem histórico e sem um time com bagagem estatística para arbitrar um trade-off abstrato de precisão/revocação, um threshold otimizado numericamente (via $F_\beta$) seria opaco e difícil de justificar. $R$ e $P$, por virem de hipóteses nomeadas e explicáveis ("quantas vezes mais chance", "que probabilidade mínima"), preservam exatamente a auditabilidade que motivou todo o pivô do bônus UCB para o teste de significância — e é esse traço, não a performance bruta, que os autores tratam como o diferencial metodológico da heurística perante abordagens convencionais de recomendação.
-
+**Sobre a variância.** $\text{Var}[\eta(i)]=x(i)^TH_\theta^{-1}x(i)$ é um número único por par cliente–cobertura; $H_\theta$ é uma matriz $d\times d$ única do modelo; $\text{Var}[\text{logit}(b_i)]$ é um número por cobertura.
 ---
 
 ## 8. A reserva de dados para o baseline, e a exogeneidade que ela protege
@@ -196,7 +193,7 @@ Esse ponto teve uma correção completa de rumo, valendo registrar com precisão
 
 ### 11.1 O achado original
 
-A matriz $H_\theta$ (aproximação de Laplace da incerteza de $\theta$) usa um peso $p_n(1-p_n)$ por observação — máximo em casos "difíceis" ($p\approx0{,}5$), quase zero em casos "quase certos". Consequência medida empiricamente: a incerteza de itens quase certos **para de encolher** (ou até sobe temporariamente) mesmo com centenas de novas confirmações — não é um bug de implementação, é uma propriedade genuína da regressão logística.
+A matriz $H_\theta$ (aproximação de Laplace da incerteza de $\theta$) usa um peso $p_n(1-p_n)$ por observação — máximo em casos "difíceis" ($p\approx\text{0,5}$), quase zero em casos "quase certos". Consequência medida empiricamente: a incerteza de itens quase certos **para de encolher** (ou até sobe temporariamente) mesmo com centenas de novas confirmações — não é um bug de implementação, é uma propriedade genuína da regressão logística.
 
 ### 11.2 Por que isso importa especificamente para o teste de significância
 
@@ -278,6 +275,8 @@ Essa pergunta foi revisitada diretamente ao final da jornada, depois de todos os
 
 **Evolução para a arquitetura real de produção** — dado que as variáveis explicativas passaram a chegar já tratadas (dummies e numéricas prontas) via feature store, e que a escoragem passou a ser em lote, não cliente por cliente: `treino_batch_v2.py` deixa de fazer qualquer codificação categórica (só monta o termo de interação $c\otimes f_i$, de forma vetorizada) e ajusta $\theta$ via `sklearn.linear_model.LogisticRegression` (com $C=1/\lambda$ e `fit_intercept=False`, reproduzindo exatamente a mesma penalização do MAP) — $H_\theta$ continua calculada manualmente, já que o sklearn não a expõe. `escoragem_lote_v2.py` escora um DataFrame inteiro de uma vez (uma linha por combinação cliente×cobertura), reaproveitando `modelo_sklearn.decision_function` e `.predict_proba`, com $H_\theta^{-1}$ invertida uma única vez e reaproveitada via `einsum` para todas as linhas — e já incorpora o parâmetro de razão de chances mínima $R$ (Seção 7.5) na função de teste de significância.
 
+**Versão atual (v3)** — `treino_batch_v3.py` e `escoragem_lote_v3.py`: sem o parâmetro $P$, que saiu do desenho (Seção 7.6); o único parâmetro de negócio da decisão é $R$, que pode ser menor que 1 (ponto de partida: 0,7). O treino ganhou passos nomeados (validação do histórico, separação treino/baseline, ajuste com o sklearn com tolerância apertada, $H_\theta$, baseline) e diagnósticos (norma do gradiente no ótimo, eventos por coluna, coberturas com $f_i$ idêntico). A escoragem devolve, por linha, `variancia_eta` (um número por par cliente–cobertura), `folga_teste` e `p_minima_exigida` — a probabilidade mínima que a estimativa pontual precisaria ter para passar, já com o teste de hipótese —, além de uma função `tabela_probabilidade_minima` que reproduz a tabela da Etapa 5 do pipeline.
+
 ---
 
 ## Tabela-mestra: pergunta e resposta final
@@ -291,7 +290,7 @@ Essa pergunta foi revisitada diretamente ao final da jornada, depois de todos os
 | 5 | Onde está o termo de sinergia/canibalização ($\phi$)? | Retirado por faseamento (v1 mais simples); dados continuam sendo coletados para reintrodução futura |
 | 6 | Onde está a fadiga? | Retirada junto com $\phi$, pela mesma lógica de faseamento |
 | 7 | Por que não usar mais o bônus de exploração (UCB)? | Ele não é uma probabilidade calibrada, incomparável a uma taxa de conversão real |
-| 8 | Como decidir a oferta, sem bônus? | Dois testes via "ou": relativo, $D(i)-z\sqrt{\text{Var}[D(i)]}>\ln(R)$, ou absoluto, $\eta(i)-z\sqrt{\text{Var}[\eta(i)]}>\text{logit}(P)$ |
+| 8 | Como decidir a oferta, sem bônus? | Teste de significância de $D(i)$ contra $\ln(R)$, com $R$ por exemplo 0,7 (pode ser menor que 1) |
 | 9 | Como o baseline é protegido de viés? | Fatia reservada $\rho$, decidida antes do resultado; adições espontâneas nunca contam |
 | 10 | $\epsilon$ decai com o tempo? | Não — fixo, definido pela equipe, nunca chega a zero |
 | 11 | Obrigatórias entram no treino? | Não — $y_i$ sempre 1, sem variação, sem informação |
@@ -303,4 +302,4 @@ Essa pergunta foi revisitada diretamente ao final da jornada, depois de todos os
 
 ## O algoritmo consolidado, em um parágrafo
 
-Um único $\theta$, compartilhado entre as 10 coberturas opcionais, estimado por máxima verossimilhança a posteriori sobre uma verossimilhança de Bernoulli — nunca treinado com as 4 coberturas obrigatórias, que não têm variação para ensinar. A cada rodada, uma variável $Z_t\sim\text{Bernoulli}(\epsilon)$, com $\epsilon$ fixo definido pela equipe, decide entre uma rota aleatória (sorteando um subconjunto entre as opcionais) e a rota do modelo, que testa cada cobertura opcional de forma independente contra dois critérios complementares — significativamente melhor que sua taxa de referência, por uma razão de chances mínima $R$, ou com probabilidade absoluta acima de um piso $P$ —, qualquer um dos dois bastando. A incerteza de $\theta$ é aproximada via Laplace, com um piso de curvatura que garante a variância continuar encolhendo mesmo para itens quase certos — multiplicando sempre a direção específica de cada observação, nunca de forma isotrópica. O tamanho do pacote final emerge dessas decisões independentes, sem $k$ fixo e sem nenhum processo guloso.
+Um único $\theta$, compartilhado entre as 10 coberturas opcionais, estimado por máxima verossimilhança a posteriori sobre uma verossimilhança de Bernoulli — nunca treinado com as 4 coberturas obrigatórias, que não têm variação para ensinar. A cada rodada, uma variável $Z_t\sim\text{Bernoulli}(\epsilon)$, com $\epsilon$ fixo definido pela equipe, decide entre uma rota aleatória (sorteando um subconjunto entre as opcionais) e a rota do modelo, que testa cada cobertura opcional de forma independente: ela é ofertada quando sua razão de chances sobre a taxa de referência é, com confiança estatística, maior que um mínimo $R$ — que pode ser menor que 1, para deixar o cliente recusar e o modelo aprender, em vez de rejeitar antes. A incerteza de $\theta$ é aproximada via Laplace, com um piso de curvatura que garante a variância continuar encolhendo mesmo para itens quase certos — multiplicando sempre a direção específica de cada observação, nunca de forma isotrópica. O tamanho do pacote final emerge dessas decisões independentes, sem $k$ fixo e sem nenhum processo guloso.

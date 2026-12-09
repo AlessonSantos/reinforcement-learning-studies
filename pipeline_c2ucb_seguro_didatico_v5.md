@@ -27,10 +27,9 @@ $$\theta \in \mathbb{R}^d, \qquad \theta \sim \mathcal N(0,\ \lambda^{-1}I), \qq
 | $\nu$ | piso mínimo de curvatura usado ao atualizar $H_\theta$ (Etapa 9) — evita que coberturas com propensão muito próxima de 0 ou 1 parem de reduzir sua própria incerteza |
 | $\epsilon$ | probabilidade de a rodada inteira ir pela rota aleatória — um valor **fixo**, definido pela equipe (ver Etapa 2) |
 | $\rho$ | fração das rodadas aleatórias reservada exclusivamente para calcular a taxa de referência de cada cobertura (ver Etapa 4) — nunca usada para treinar $\theta$ |
-| $R$ | a razão de chances mínima exigida pelo negócio para justificar uma oferta, além de existir significância estatística — um único valor para todas as coberturas, ou um valor próprio por cobertura (ver Etapa 5) |
-| $P$ | o piso absoluto de probabilidade exigido pelo negócio — uma segunda via de justificar a oferta, independente da comparação com a referência — também um único valor ou um valor próprio por cobertura (ver Etapa 5) |
+| $R$ | a razão de chances mínima exigida pelo negócio para justificar uma oferta, além de existir significância estatística — pode ser maior ou menor que 1; um único valor para todas as coberturas, ou um valor próprio por cobertura (ver Etapa 5) |
 
-**O que entra / o que sai:** nada entra. Sai: $\theta, H_\theta$ zerados, e os parâmetros de configuração — $\lambda, \nu, \epsilon, \rho, R, P$ — definidos, prontos para a Rodada 1.
+**O que entra / o que sai:** nada entra. Sai: $\theta, H_\theta$ zerados, e os parâmetros de configuração — $\lambda, \nu, \epsilon, \rho, R$ — definidos, prontos para a Rodada 1.
 
 ---
 
@@ -101,6 +100,18 @@ $H_\theta$, por sua vez, mede a incerteza restante sobre $\theta$ — e dela der
 
 **A fórmula da variância de $\eta(i)$ vem de uma propriedade simples de probabilidade.** Sob a aproximação de Laplace (Etapa 9), $\theta$ passa a ser tratado como uma variável aleatória aproximadamente gaussiana: $\theta \sim \mathcal N(\hat\theta, H_\theta^{-1})$ — $H_\theta^{-1}$ fazendo o papel da covariância dessa gaussiana. $\eta(i)=\theta^Tx(i)$ é uma **combinação linear** de $\theta$ — um produto interno com o vetor fixo $x(i)$. Existe um resultado padrão de probabilidade para esse caso: se um vetor aleatório $\theta$ tem covariância $\Sigma$, a variância de qualquer combinação linear $a^T\theta$ (com $a$ fixo) é $a^T\Sigma a$. Aplicando isso com $a=x(i)$ e $\Sigma=H_\theta^{-1}$, chega-se exatamente à fórmula usada acima — não é uma fórmula nova, é a mesma propriedade de variância de combinação linear aplicada à aproximação gaussiana que $H_\theta$ representa.
 
+**A variância é um número único — um por par cliente–cobertura —, não um vetor nem uma matriz.** Três objetos aparecem nesta conta, e vale separá-los:
+
+| Objeto | Formato | Quando é calculado | O que representa |
+|---|---|---|---|
+| $x(i)$ | vetor com $d$ entradas | na escoragem, uma vez por cobertura | o perfil combinado desse cliente com essa cobertura |
+| $H_\theta$ | matriz $d \times d$ — **uma só** para o modelo inteiro | no reajuste (Etapa 9) | quanto já se aprendeu sobre cada coluna de $x$, e como as colunas se misturam |
+| $\text{Var}[\eta(i)]$ | **um número** (escalar) | na escoragem, um por par cliente–cobertura | a incerteza sobre o log-odds estimado desse par específico |
+
+A conta $x(i)^TH_\theta^{-1}x(i)$ multiplica vetor, matriz e vetor, e o resultado colapsa em um único número. Para enxergar a mecânica com $d=2$: se $H_\theta^{-1}$ tem variância $\text{0,04}$ para o primeiro coeficiente, $\text{0,09}$ para o segundo e covariância $\text{0,01}$ entre eles, e $x(i)=(1,1)$, então $\text{Var}[\eta(i)] = \text{0,04} + \text{0,09} + 2 \times \text{0,01} = \text{0,15}$. Os termos cruzados entram porque os coeficientes não são estimados de forma independente.
+
+Também **não é** a variância "por observação de treino", nem a variabilidade do resultado em si: a variância de aceitar ou recusar seria $p(1-p)$, que é outra coisa. É a incerteza do **modelo** sobre o log-odds daquele par: ela encolhe conforme se acumulam dados parecidos com ele. Por isso o mesmo cliente tem 10 variâncias — uma para cada cobertura opcional —, cada uma usada no teste da própria cobertura.
+
 **O exemplo rodando:** suponha que, para o Cliente A, o modelo já calculou $\eta(\text{Desastres Naturais})=\text{0,90}$, com $\text{Var}[\eta(\text{Desastres})] = \text{0,05}$ (uma incerteza relativamente baixa, refletindo que $\theta$ já viu bastante dado informativo nessa região do espaço de contexto). A recompensa esperada é:
 
 $$\hat p(\text{Desastres Naturais}) = \sigma(\text{0,90}) \approx \text{0,71}$$
@@ -130,7 +141,7 @@ $$\text{logit}(b_i) = \log\left(\frac{b_i}{1-b_i}\right), \qquad \text{Var}\big[
 | $n_i$ | número de observações reservadas para a cobertura $i$ |
 | $b_i$ | o baseline — proporção amostral pura, frequência de aceitação sem nenhuma seleção |
 | $\text{logit}(b_i)$ | a mesma taxa de referência, convertida para a escala log-odds — a mesma escala em que $\eta(i)$ vive, necessária para comparar os dois de forma consistente na Etapa 5 |
-| $\text{Var}[\text{logit}(b_i)]$ | a incerteza dessa taxa de referência, via método delta — maior quando o número de observações reservadas é pequeno, ou quando $b_i$ está perto de 0 ou 1 |
+| $\text{Var}[\text{logit}(b_i)]$ | a incerteza dessa taxa de referência — **um número por cobertura**, igual para todos os clientes, já que $b_i$ é uma taxa da população —, via método delta: maior quando o número de observações reservadas é pequeno, ou quando $b_i$ está perto de 0 ou 1 |
 
 **Por que essa reserva é necessária, e por que a divisão precisa ser independente do resultado.** Se as mesmas observações alimentassem tanto o treino de $\theta$ quanto o cálculo do baseline, os dois deixariam de ser estatisticamente independentes — a comparação entre eles ficaria enviesada. A separação evita isso por construção. A regra que decide se uma rodada aleatória vai para a reserva do baseline ou para o treino de $\theta$ precisa depender só de algo definido **antes** de conhecer a resposta do cliente (por exemplo, um identificador da rodada, nunca do resultado observado).
 
@@ -180,104 +191,110 @@ $$S_{ofertado} = \lbrace \text{4 obrigatórias}\rbrace \cup \Big\lbrace i \in \l
 
 Fazendo $R=1$ — nenhuma margem de negócio adicional, já que $\ln(1)=0$ —, a regra volta a exigir só que exista alguma vantagem estatisticamente significativa — esse é um caso particular da formulação, não uma alternativa separada.
 
+**$R$ acima ou abaixo de 1: o que cada escolha significa.** Com $R>1$ (por exemplo, $R=\text{1,5}$), a equipe só oferta quando está estatisticamente confiante de que a propensão do cliente supera a referência por uma margem — o que favorece pacotes enxutos, só com coberturas em que o modelo enxerga uma vantagem clara. Com $R<1$ (por exemplo, $R=\text{0,7}$), o teste muda de pergunta: deixa de ser "esse cliente é melhor que a média?" e passa a ser "é seguro afirmar que esse cliente **não** é muito pior que a média?". A cobertura é ofertada quando, mesmo no cenário pessimista do intervalo, a razão de chances ainda fica acima de $\text{0,7}$.
+
+**Por que valores abaixo de 1 merecem ser testados.** A razão está na assimetria entre os dois erros possíveis. Como a oferta só acontece quando o teste de significância aprova, o sistema já é conservador por construção — o limite inferior do intervalo é usado, nunca a estimativa pontual. Somar uma exigência $R>1$ por cima disso cria uma segunda camada de cautela, e o custo dessa cautela é alto: uma cobertura **não ofertada** pelo teste nunca chega ao cliente, não gera nenhuma observação (Etapa 8) e, portanto, o modelo nunca descobre se errou — o erro tende a se perpetuar, escapando apenas pela rota aleatória. Já uma cobertura **ofertada** que o cliente recusa gera uma observação com resposta 0, que o modelo usa para aprender esse efeito; o custo é apenas o espaço ocupado no pacote. Em resumo: é mais barato mostrar ao cliente e deixá-lo recusar do que rejeitar antes de ele ter acesso. Por isso $R$ pode ser menor que 1 — um ponto de partida de teste razoável é $R=\text{0,7}$ —, e $R>1$ fica reservado para o caso em que o negócio de fato penaliza pacotes grandes (por exemplo, por fadiga de escolha ou por prêmio total).
+
 | Símbolo | Descrição |
 |---|---|
 | $D(i)$ | o logaritmo da razão de chances entre a propensão estimada e a taxa de referência |
-| $\text{Var}[D(i)]$ | soma das duas incertezas — a de $\eta(i)$ e a do baseline |
-| $R$ | a razão de chances mínima exigida pelo negócio — pode ser um único valor para todas as coberturas, ou diferente por cobertura |
+| $\text{Var}[D(i)]$ | soma das duas incertezas — a de $\eta(i)$ e a do baseline; é **um número** (escalar) para cada par cliente–cobertura |
+| $R$ | a razão de chances mínima exigida pelo negócio — pode ser maior que 1 (exige vantagem clara), igual a 1 (só significância) ou menor que 1 (tolera um cliente um pouco abaixo da referência, desde que haja confiança de que não é muito pior); um único valor para todas as coberturas, ou um valor próprio por cobertura |
 | A regra | exige que, mesmo no cenário mais pessimista dentro do intervalo de confiança, a vantagem sobre a referência ainda supere o patamar de negócio exigido |
 
 **Por que razão de chances, e não um "lift" multiplicativo direto sobre a probabilidade.** Um lift expresso diretamente sobre $\hat p(i)$ (ex.: "exigir o dobro da probabilidade do baseline") deixa de fazer sentido conforme o baseline cresce — para um baseline de 60%, um lift de 2 vezes exigiria 120%, um valor impossível. Razão de chances não sofre dessa limitação: chances (odds) crescem sem teto superior conforme a probabilidade se aproxima de 100%, então uma razão de chances de 1,5 ou 2 continua sendo um valor atingível em qualquer faixa de baseline, por mais alto que ele seja.
 
-**Uma propriedade útil da razão de chances constante: a exigência em pontos percentuais se ajusta sozinha.** A tabela abaixo mostra, para $R=\text{1,5}$, a probabilidade mínima exigida em função da taxa de referência:
+**Qual probabilidade mínima a cobertura precisa ter para ser aprovada?** Rearranjando a regra de decisão para isolar $\eta(i)$, a cobertura é aprovada quando:
 
-| Baseline ($b_i$) | Probabilidade mínima exigida | Exigência em pontos percentuais |
-|---|---|---|
-| 0,5% | 0,7% | 0,2 |
-| 1% | 1,5% | 0,5 |
-| 2% | 3,0% | 1,0 |
-| 5% | 7,3% | 2,3 |
-| 10% | 14,3% | 4,3 |
-| 15% | 20,9% | 5,9 |
-| 20% | 27,3% | 7,3 |
-| 25% | 33,3% | 8,3 |
-| 30% | 39,1% | 9,1 |
-| 40% | 50,0% | 10,0 |
-| 50% | 60,0% | 10,0 |
-| 60% | 69,2% | 9,2 |
-| 70% | 77,8% | 7,8 |
-| 80% | 85,7% | 5,7 |
-| 90% | 93,1% | 3,1 |
+$$\eta(i) > \text{logit}(b_i) + \ln(R) + z\sqrt{\text{Var}[\eta(i)] + \text{Var}\big[\text{logit}(b_i)\big]}$$
 
-Repare que a exigência em pontos percentuais cresce, atinge um pico na faixa de 40% a 50%, e depois diminui conforme o baseline continua subindo — uma consequência automática da geometria do funil logístico (a curva "achata" perto das duas pontas), sem nenhuma regra especial: o sistema naturalmente pede menos pontos percentuais a mais de uma cobertura que já converte muito bem, e mais de uma que converte pouco.
+Convertendo de volta para probabilidade com o funil logístico, a probabilidade pontual mínima exigida é:
 
-**Uma segunda pergunta, complementar à primeira: a probabilidade absoluta já é alta o suficiente?** O teste contra $R$ responde "esse cliente é melhor que a média da população, o suficiente para o negócio?" — uma pergunta relativa, sobre heterogeneidade entre clientes. Existe um cenário em que essa pergunta, sozinha, recusaria uma oferta que ainda faz sentido: quando o baseline de uma cobertura já é muito alto, um cliente pode estar "abaixo da média" daquela cobertura específica e, mesmo assim, ter uma probabilidade absoluta de aceitação bastante alta — alta o suficiente para justificar a oferta, independentemente de como ele se compara ao resto da população.
+$$p_{min}(i) = \sigma\Big(\text{logit}(b_i) + \ln(R) + z\sqrt{\text{Var}[\eta(i)] + \text{Var}\big[\text{logit}(b_i)\big]}\Big)$$
 
-Para cobrir esse caso, um segundo teste, complementar ao primeiro, é feito contra um piso absoluto de probabilidade $P$, definido pela equipe:
+O termo com $z$ é a **margem de incerteza**: quanto mais incerta a estimativa — do modelo ou do baseline —, mais alta precisa ser a estimativa pontual para que o limite inferior do intervalo ainda passe. Sem esse termo, a exigência seria apenas a comparação entre duas estimativas pontuais, $\sigma\big(\text{logit}(b_i)+\ln(R)\big)$ — que ignora o teste de hipótese e, por isso, não é a exigência real.
 
-$$H_0: p(i) \le P \qquad\text{vs.}\qquad H_1: p(i) > P$$
+**As hipóteses numéricas da tabela.** As duas variâncias precisam de valores de exemplo. Supõe-se $\text{Var}[\eta(i)]=\text{0,05}$ (desvio-padrão de cerca de 0,22 na escala log-odds — um modelo moderadamente informado) e um baseline estimado com $n_i=1000$ observações reservadas, o que, pelo método delta da Etapa 4, dá:
 
-Aplicando a mesma transformação logit usada em $\eta(i)$:
+$$\text{Var}\big[\text{logit}(b_i)\big] = \frac{1}{1000 \times b_i(1-b_i)}$$
 
-$$H_0: \eta(i) \le \text{logit}(P) \qquad\text{vs.}\qquad H_1: \eta(i) > \text{logit}(P)$$
+A distribuição é a normal em ambos os casos, com $z=\text{1,645}$. A tabela compara, para cada baseline, a exigência **pontual** (sem teste de hipótese) com a exigência **com o teste**:
 
-A regra deste segundo teste segue a mesma disciplina do primeiro — o limite inferior do intervalo de confiança, nunca a estimativa pontual sozinha:
+| Baseline ($b_i$) | $R=\text{0,7}$ pontual | $R=\text{0,7}$ com teste | $R=\text{1,5}$ pontual | $R=\text{1,5}$ com teste |
+|---|---|---|---|---|
+| 0,5% | 0,4% | 0,8% | 0,7% | 1,7% |
+| 1% | 0,7% | 1,3% | 1,5% | 2,8% |
+| 2% | 1,4% | 2,4% | 3,0% | 4,9% |
+| 5% | 3,6% | 5,4% | 7,3% | 10,9% |
+| 10% | 7,2% | 10,5% | 14,3% | 20,0% |
+| 20% | 14,9% | 20,5% | 27,3% | 35,6% |
+| 30% | 23,1% | 30,6% | 39,1% | 48,6% |
+| 40% | 31,8% | 40,6% | 50,0% | 59,5% |
+| 50% | 41,2% | 50,6% | 60,0% | 68,7% |
+| 60% | 51,2% | 60,6% | 69,2% | 76,7% |
+| 70% | 62,0% | 70,6% | 77,8% | 83,7% |
+| 80% | 73,7% | 80,5% | 85,7% | 89,9% |
+| 90% | 86,3% | 90,4% | 93,1% | 95,3% |
 
-$$\eta(i) - z\sqrt{\text{Var}[\eta(i)]} > \text{logit}(P)$$
+**O caso de um baseline de 0,5%, passo a passo.** Aqui $\text{logit}(\text{0,005}) \approx -\text{5,293}$ e $\text{Var}[\text{logit}(b_i)] = 1/(1000 \times \text{0,005} \times \text{0,995}) \approx \text{0,201}$. A variância total é $\text{0,05}+\text{0,201}=\text{0,251}$, logo $z\sqrt{\text{0,251}} \approx \text{0,824}$. Então:
 
-Como $P$ é uma constante fixa, não uma quantidade estimada a partir de dados, não existe nenhuma variância de baseline para somar aqui — só a incerteza do próprio modelo sobre $\eta(i)$, a mesma já calculada na Etapa 3.
+$$R=\text{0,7}: \quad -\text{5,293} - \text{0,357} + \text{0,824} = -\text{4,826} \quad\Rightarrow\quad p_{min} = \sigma(-\text{4,826}) \approx \text{0,8 por cento}$$
 
-**A regra de decisão final combina os dois testes com um "ou" — qualquer um dos dois bastando para ofertar:**
+$$R=\text{1,5}: \quad -\text{5,293} + \text{0,405} + \text{0,824} = -\text{4,064} \quad\Rightarrow\quad p_{min} = \sigma(-\text{4,064}) \approx \text{1,7 por cento}$$
 
-$$S_{ofertado} = \lbrace \text{4 obrigatórias}\rbrace \cup \Big\lbrace i \in \lbrace \text{10 opcionais}\rbrace : \big(D(i) - z\sqrt{\text{Var}[D(i)]} > \ln(R)\big) \ \lor \ \big(\eta(i) - z\sqrt{\text{Var}[\eta(i)]} > \text{logit}(P)\big) \Big\rbrace$$
+Ou seja, para uma cobertura com baseline de 0,5%, a probabilidade pontual estimada precisaria ser de aproximadamente **0,8%** com $R=\text{0,7}$ e de aproximadamente **1,7%** com $R=\text{1,5}$. Sem o teste de hipótese, as exigências seriam 0,4% e 0,7%.
 
-| Símbolo | Descrição |
-|---|---|
-| $P$ | o piso absoluto de probabilidade exigido pelo negócio — entra em jogo quando o teste relativo, sozinho, recusaria uma cobertura que ainda tem propensão absoluta alta; um único valor para todas as coberturas, ou um valor próprio por cobertura |
+**Três leituras da tabela.**
 
-**Por que $R$ e $P$ respondem perguntas diferentes, e por isso se combinam com "ou", não com "e".** $R$ decide se vale a pena confiar que esse cliente é melhor que a média daquela cobertura — só faz sentido comparando contra uma referência populacional. $P$ decide se a probabilidade absoluta já basta por si só, sem nenhuma comparação. A maioria das coberturas do catálogo (baseline baixo a moderado) é decidida pelo teste relativo; o piso absoluto age como rede de segurança, relevante sobretudo para as poucas coberturas de baseline já alto, onde "abaixo da média" ainda pode significar "bastante provável".
+1. **Com $R<1$, a exigência pode ficar acima do baseline.** Isso parece contraditório, mas não é: $R=\text{0,7}$ afrouxa o patamar em $\ln(\text{0,7})\approx-\text{0,357}$, enquanto a margem de incerteza empurra para cima. Se a incerteza for grande ($z\sqrt{\text{Var}[D]}>\text{0,357}$), o segundo efeito vence. A exigência só cai abaixo do baseline quando $\text{Var}[D]$ é menor que cerca de 0,047 — isto é, quando modelo e baseline já estão bem informados.
+2. **Em baselines baixos, quem manda é a incerteza do próprio baseline.** Com baseline de 0,5% e 1000 observações, só se esperam cerca de 5 aceitações — e $\text{Var}[\text{logit}(b_i)]$ é muito maior que $\text{Var}[\eta(i)]$. A tabela abaixo mostra a mesma cobertura de baseline 0,5% sob quatro cenários de incerteza:
 
-**O exemplo rodando**, agora com $R=\text{1,5}$ — que corresponde a $\ln(R)\approx\text{0,405}$ na escala log-odds — e $P=\text{0,60}$ — que corresponde a $\text{logit}(P)\approx\text{0,405}$ também, por coincidência numérica deste exemplo:
+| $\text{Var}[\eta(i)]$ | $n_i$ | $\text{Var}[\text{logit}(b_i)]$ | $R=\text{0,7}$ | $R=\text{1,5}$ |
+|---|---|---|---|---|
+| 0,02 | 2000 | 0,101 | 0,6% | 1,3% |
+| 0,05 | 1000 | 0,201 | 0,8% | 1,7% |
+| 0,10 | 500 | 0,402 | 1,1% | 2,4% |
+| 0,20 | 200 | 1,005 | 2,1% | 4,4% |
+
+3. **A exigência em pontos percentuais se ajusta sozinha à geometria do funil.** Na coluna pontual com $R=\text{1,5}$, ela cresce, atinge um pico na faixa de 40% a 50% de baseline e depois diminui — uma consequência do funil logístico "achatar" nas pontas, sem nenhuma regra especial. É a vantagem de usar razão de chances em vez de um lift multiplicativo sobre a probabilidade.
+
+**O exemplo rodando**, com $R=\text{0,7}$ — que corresponde a $\ln(R)\approx-\text{0,357}$ na escala log-odds:
 
 Para Desastres Naturais, com $\eta=\text{0,90}, \text{Var}[\eta]=\text{0,05}$ (Etapa 3), e $\text{logit}(b)=-\text{0,405}, \text{Var}[\text{logit}(b)]=\text{0,0347}$ (Etapa 4):
 
 $$D(\text{Desastres}) = \text{0,90} - (-\text{0,405}) = \text{1,305}, \qquad \text{Var}[D] = \text{0,0847}, \qquad \sqrt{\text{Var}[D]} \approx \text{0,291}$$
 
-$$D - z\sqrt{\text{Var}[D]} - \ln(R) = \text{1,305} - \text{1,645}\times \text{0,291} - \text{0,405} \approx \text{0,421} > 0 \quad\Rightarrow\quad \textbf{oferta (teste relativo)}$$
+$$D - z\sqrt{\text{Var}[D]} - \ln(R) = \text{1,305} - \text{1,645}\times \text{0,291} + \text{0,357} \approx \text{1,183} > 0 \quad\Rightarrow\quad \textbf{oferta}$$
 
 Para Danos Elétricos, com $\eta=\text{0,201}, \text{Var}[\eta]=\text{0,09}$, e $b=\text{0,50}$ com $n=80$ — logo $\text{logit}(b)=0, \text{Var}[\text{logit}(b)]=\text{0,05}$:
 
-$$D(\text{Danos Elétricos}) = \text{0,201}, \qquad \text{Var}[D] = \text{0,14}$$
+$$D(\text{Danos Elétricos}) = \text{0,201}, \qquad \text{Var}[D] = \text{0,14}, \qquad \sqrt{\text{Var}[D]} \approx \text{0,374}$$
 
-$$D - z\sqrt{\text{Var}[D]} - \ln(R) = \text{0,201} - \text{1,645}\times \text{0,374} - \text{0,405} \approx -\text{0,819} < 0$$
+$$D - z\sqrt{\text{Var}[D]} - \ln(R) = \text{0,201} - \text{1,645}\times \text{0,374} + \text{0,357} \approx -\text{0,058} < 0 \quad\Rightarrow\quad \textbf{não oferta}$$
 
-O teste relativo recusa. Como $\eta=\text{0,201}$ corresponde a $p(i)\approx\text{0,55}$, abaixo do piso $P=\text{0,60}$, o teste absoluto também recusa — **não oferta**, pelos dois testes.
+Foi por pouco: a incerteza do modelo para essa cobertura ainda é alta, e com mais dados o resultado poderia virar.
 
-Um terceiro caso mostra o efeito da margem de negócio isoladamente. Para Assistência Encanador, com $\eta=-\text{0,080}, \text{Var}[\eta]=\text{0,015}$ (modelo bem informado), e $b=\text{0,40}$ com $n=300$ (baseline bem amostrado) — logo $\text{logit}(b)=-\text{0,405}, \text{Var}[\text{logit}(b)]=\text{0,0139}$:
+Um terceiro caso mostra o efeito de $R$ isoladamente. Para Assistência Encanador, com $\eta=-\text{0,080}, \text{Var}[\eta]=\text{0,015}$ (modelo bem informado), e $b=\text{0,40}$ com $n=300$ (baseline bem amostrado) — logo $\text{logit}(b)=-\text{0,405}, \text{Var}[\text{logit}(b)]=\text{0,0139}$:
 
-$$D(\text{Assistência Encanador}) = -\text{0,080} - (-\text{0,405}) = \text{0,325}, \qquad \text{Var}[D] = \text{0,0289}$$
+$$D(\text{Assistência Encanador}) = -\text{0,080} - (-\text{0,405}) = \text{0,325}, \qquad \text{Var}[D] = \text{0,0289}, \qquad z\sqrt{\text{Var}[D]} \approx \text{0,280}$$
 
-$$D - z\sqrt{\text{Var}[D]} - \ln(R) \approx \text{0,045} - \text{0,405} = -\text{0,360} < 0$$
+$$D - z\sqrt{\text{Var}[D]} - \ln(R) \approx \text{0,045} + \text{0,357} = \text{0,402} > 0 \quad\Rightarrow\quad \textbf{oferta}$$
 
-O teste relativo recusa — a vantagem existe, mas não é grande o bastante para a margem de negócio. Como $\eta=-\text{0,080}$ corresponde a $p(i)\approx\text{0,48}$, abaixo de $P=\text{0,60}$, o teste absoluto também recusa — **não oferta**, pelos dois testes.
+Com $R=\text{1,5}$ esta mesma cobertura seria recusada ($\text{0,045}-\text{0,405}=-\text{0,360}$): a vantagem existe, mas não é grande o bastante para a margem de negócio. Com $R=\text{0,7}$ ela passa, e o cliente tem a chance de aceitar ou recusar — gerando uma observação que ensina o modelo.
 
-Um quarto caso mostra o piso absoluto resgatando uma oferta que o teste relativo, sozinho, recusaria. Para Conteúdo Residencial, com $\eta=\text{0,847}, \text{Var}[\eta]=\text{0,02}$ — equivalente a $p(i)\approx\text{0,70}$ —, e um baseline já alto — $b=\text{0,80}$ com $n=200$ — logo $\text{logit}(b)=\text{1,386}, \text{Var}[\text{logit}(b)]=\text{0,0313}$:
+Um quarto caso mostra o limite de $R<1$. Para Conteúdo Residencial, com $\eta=\text{0,847}, \text{Var}[\eta]=\text{0,02}$ — equivalente a $p(i)\approx\text{0,70}$ —, e um baseline alto — $b=\text{0,80}$ com $n=200$ — logo $\text{logit}(b)=\text{1,386}, \text{Var}[\text{logit}(b)]=\text{0,0313}$:
 
 $$D(\text{Conteúdo Residencial}) = \text{0,847} - \text{1,386} = -\text{0,539}, \qquad \text{Var}[D] = \text{0,0513}$$
 
-$$D - z\sqrt{\text{Var}[D]} - \ln(R) \approx -\text{0,539} - \text{1,645}\times\text{0,226} - \text{0,405} \approx -\text{1,316} < 0$$
+$$D - z\sqrt{\text{Var}[D]} - \ln(R) \approx -\text{0,539} - \text{1,645}\times\text{0,226} + \text{0,357} \approx -\text{0,555} < 0 \quad\Rightarrow\quad \textbf{não oferta}$$
 
-O teste relativo recusa — esse cliente está abaixo da média daquela cobertura específica. Mas, pelo teste absoluto:
+$R=\text{0,7}$ tolera um cliente um pouco abaixo da média, mas não tanto: aqui a propensão estimada é bem inferior ao baseline altíssimo dessa cobertura.
 
-$$\eta - z\sqrt{\text{Var}[\eta]} - \text{logit}(P) \approx \text{0,847} - \text{1,645}\times\text{0,141} - \text{0,405} \approx \text{0,209} > 0 \quad\Rightarrow\quad \textbf{oferta (teste absoluto)}$$
-
-Mesmo "abaixo da média" para essa cobertura de baseline alto, a probabilidade absoluta — aproximadamente 70% — já é alta o suficiente, com confiança estatística, para justificar a oferta — o piso absoluto captura exatamente esse caso, que o teste relativo, sozinho, deixaria passar.
-
-$$S_{ofertado} = \lbrace \text{4 obrigatórias}\rbrace \cup \lbrace \text{Desastres Naturais}, \text{Conteúdo Residencial}, \ldots\rbrace$$
+$$S_{ofertado} = \lbrace \text{4 obrigatórias}\rbrace \cup \lbrace \text{Desastres Naturais}, \text{Assistência Encanador}, \ldots\rbrace$$
 
 O tamanho do pacote **emerge** dessa comparação item a item — não há $k$ fixo em nenhum lugar da equação.
 
-**O que entra / o que sai:** entra: $\eta(i)$ e sua incerteza (Etapa 3), a taxa de referência com sua incerteza (Etapa 4), $R$ e $P$ (definidos pela equipe), para cada opcional. Sai: $S_{ofertado}$.
+**O que entra / o que sai:** entra: $\eta(i)$ e sua incerteza (Etapa 3), a taxa de referência com sua incerteza (Etapa 4) e $R$ (definido pela equipe), para cada opcional. Sai: $S_{ofertado}$.
 
 ---
 
@@ -507,7 +524,7 @@ Etapa 9 (reajuste em lote: θ, H_θ e baseline, separadamente) ──> novo θ, 
 | $\theta$ compartilhado entre as 10 opcionais | permite generalizar entre coberturas parecidas, em vez de aprender cada uma isoladamente do zero |
 | $Z_t\sim\text{Bernoulli}(\epsilon)$ | única fonte de aleatoriedade deliberada — garante que toda cobertura continue sendo testada, mesmo as já bem avaliadas |
 | Piso de curvatura $\nu$ em $H_\theta$ | evita que itens com histórico consistentemente extremo parem de reduzir sua própria incerteza — mantém a variância encolhendo com mais dados, mesmo em regiões de alta certeza |
-| Dois testes combinados via "ou" — relativo, $D(i)$ vs. $\ln(R)$, e absoluto, $\eta(i)$ vs. $\text{logit}(P)$ | decide se a vantagem sobre a referência é estatisticamente confiável e grande o suficiente para o negócio, ou se a probabilidade absoluta já basta sozinha, sem depender só de uma comparação pontual |
+| Teste de significância de $D(i)$ contra $\ln(R)$ | decide se a vantagem sobre a referência é estatisticamente confiável e atende à margem de negócio $R$ — com $R<1$, só recusa quando há confiança de que o cliente está bem abaixo da referência, deixando o cliente recusar (e o modelo aprender) em vez de rejeitar antes |
 | Reserva $\rho$ para o baseline | garante que a comparação entre $\eta(i)$ e o baseline seja entre duas estimativas estatisticamente independentes |
 | Obrigatórias excluídas do treino | evita ruído e risco de quase-separação numérica em uma variável que nunca tem variação para aprender ($y_i=1$ sempre) — elas entram no pacote só pela Etapa 5, nunca pelo aprendizado de $\theta$ |
 | Reajuste em lote completo | necessário porque a regressão logística não tem solução fechada — não é um detalhe de implementação, é uma propriedade do modelo |
@@ -523,8 +540,7 @@ Etapa 9 (reajuste em lote: θ, H_θ e baseline, separadamente) ──> novo θ, 
 | $\epsilon$ (fixo, definido pela equipe) | Etapa 2 | Qual fração das rodadas continua sendo oferta aleatória, indefinidamente | Um ponto de partida razoável é algo entre 0,05 e 0,15 — precisa ser maior que zero, sem exceção |
 | $\rho$ (fração reservada para o baseline) | Etapas 4 e 9 | Quanto do dado aleatório fica reservado só para calibrar a referência, em vez de treinar $\theta$ | Um ponto de partida razoável é 30%, ajustável conforme o volume de tráfego |
 | $z$ (nível de confiança do teste) | Etapa 5 | Quão conservadora é a exigência de significância para ofertar | 1,645 (95% de confiança, um lado) é um ponto de partida padrão |
-| $R$ (razão de chances mínima; escalar ou por cobertura) | Etapa 5 | Quão maior a chance de aceitação precisa ser sobre a referência, além de estatisticamente significativa | 1,0 (sem margem extra) é o ponto de partida mais simples; valores entre 1,3 e 2,0 já representam exigência de negócio perceptível, sem pedir saltos de probabilidade implausíveis |
-| $P$ (piso absoluto de probabilidade; escalar ou por cobertura) | Etapa 5 | A partir de qual probabilidade absoluta a oferta se justifica sozinha, mesmo abaixo da referência da cobertura | Deve ficar acima de 50% para preservar a leitura de "mais provável aceitar que recusar" — na prática, algo entre 60% e 75% tende a evitar tanto pisos inativos (nunca acionados) quanto pacotes grandes demais |
+| $R$ (razão de chances mínima; escalar ou por cobertura) | Etapa 5 | Quão maior (ou, se menor que 1, quão menos pior) a chance de aceitação precisa ser em relação à referência, além de estatisticamente significativa | Um bom ponto de partida de teste é 0,7: aprova só com confiança de que o cliente não está muito abaixo da referência, deixando o cliente recusar e o modelo aprender. 1,0 exige só significância; valores entre 1,3 e 2,0 só fazem sentido se o negócio penalizar pacotes grandes |
 | Lista de coberturas obrigatórias | Etapas 5 e 8 | Quais coberturas nunca passam pelo teste do modelo | Definida pela equipe de produto, a partir das regras contratuais do produto |
 | Dimensões semânticas de $f_i$ | Etapa 3 | Quais atributos descrevem cada cobertura | Definidas com a equipe atuarial (categoria de risco, faixa de prêmio, frequência de sinistro) |
 | Dimensões do perfil do cliente $c$ | Etapa 1 | Quais atributos do cliente entram no modelo | Definidas com a equipe de dados, a partir do que já está disponível no cadastro |
